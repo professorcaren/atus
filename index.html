@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ATUS Leisure Explorer</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f7f8fa; color: #2d3748; }
+
+  header { background: #1a365d; color: #fff; padding: 1.5rem 2rem; }
+  header h1 { font-size: 1.8rem; font-weight: 700; letter-spacing: -0.5px; }
+  header p { margin-top: .25rem; font-size: .95rem; opacity: .8; }
+
+  .intro-stats { display: flex; gap: 1.5rem; padding: 1.5rem 2rem; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #e2e8f0; }
+  .stat-card { background: #eef2ff; border-left: 4px solid #1a365d; padding: .75rem 1.25rem; border-radius: 6px; min-width: 180px; }
+  .stat-card .label { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: #4a5568; }
+  .stat-card .value { font-size: 1.6rem; font-weight: 700; color: #1a365d; }
+  .stat-card .sub { font-size: .8rem; color: #718096; margin-top: .1rem; }
+
+  .tabs { display: flex; gap: 0; padding: 0 2rem; background: #fff; border-bottom: 2px solid #e2e8f0; }
+  .tab-btn { padding: .75rem 1.5rem; border: none; background: none; cursor: pointer; font-size: .95rem; font-weight: 500; color: #718096; border-bottom: 3px solid transparent; margin-bottom: -2px; transition: all .15s; }
+  .tab-btn.active { color: #1a365d; border-bottom-color: #1a365d; }
+  .tab-btn:hover:not(.active) { color: #2d3748; background: #f7f8fa; }
+
+  .tab-panel { display: none; padding: 1.5rem 2rem; }
+  .tab-panel.active { display: block; }
+
+  .controls { display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: 1.5rem; background: #fff; padding: 1rem 1.25rem; border-radius: 8px; border: 1px solid #e2e8f0; }
+  .control-group { display: flex; flex-direction: column; gap: .25rem; }
+  .control-group label { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #4a5568; }
+  .control-group select { padding: .45rem .75rem; border: 1px solid #cbd5e0; border-radius: 6px; font-size: .9rem; background: #fff; color: #2d3748; min-width: 130px; }
+  .control-group select:disabled { background: #edf2f7; color: #a0aec0; cursor: not-allowed; }
+  .sep { width: 1px; background: #e2e8f0; align-self: stretch; margin: 0 .25rem; }
+
+  .chart-wrap { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1rem; margin-bottom: 1.5rem; position: relative; min-height: 320px; }
+  .chart-wrap canvas { max-height: 380px; }
+  .loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.85); font-size: 1rem; color: #718096; border-radius: 8px; z-index: 10; }
+  .loading.hidden { display: none; }
+
+  .data-table-wrap { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  th { background: #eef2ff; padding: .6rem .9rem; text-align: left; font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: #4a5568; border-bottom: 2px solid #c3d0e8; }
+  td { padding: .5rem .9rem; border-bottom: 1px solid #f0f4f8; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #f7f8fa; }
+
+  .empty { text-align: center; padding: 2rem; color: #a0aec0; font-size: .95rem; }
+
+  /* Fix 1: filter containers participate directly in flex flow */
+  #tr-filters, #br-filters, #ww-filters { display: contents; }
+
+  /* Fix 7: table max-height scroll */
+  .data-table-wrap { max-height: 400px; overflow-y: auto; }
+
+  /* Missions section */
+  .missions-section { background: #fff; border-bottom: 1px solid #e2e8f0; }
+  .missions-toggle {
+    display: block; width: 100%; padding: .75rem 2rem; border: none; background: none;
+    text-align: left; font-size: .95rem; font-weight: 600; color: #1a365d; cursor: pointer;
+    position: relative;
+  }
+  .missions-toggle::after { content: ' ▸'; display: inline; }
+  .missions-section.open .missions-toggle::after { content: ' ▾'; }
+  .missions-toggle:hover { background: #f7f8fa; }
+  .missions-section:not(.open) .missions-content { display: none; }
+  .missions-content { padding: 0 2rem 1.5rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
+  .mission-group h3 { font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; color: #4a5568; margin-bottom: .5rem; }
+  .mission {
+    background: #f7f8fa; border: 1px solid #e2e8f0; border-radius: 6px; padding: .75rem 1rem;
+    font-size: .88rem; color: #4a5568; line-height: 1.5; cursor: pointer; transition: all .15s;
+  }
+  .mission:hover { border-color: #1a365d; background: #eef2ff; color: #1a365d; }
+
+  /* Footer */
+  footer { border-top: 1px solid #e2e8f0; padding: 1.25rem 2rem; text-align: center; font-size: .82rem; color: #718096; background: #fff; }
+  footer p + p { margin-top: .35rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>ATUS Leisure Explorer</h1>
+  <p>How Americans spend their leisure time — American Time Use Survey, 2003–2024</p>
+</header>
+
+<div class="intro-stats">
+  <div class="stat-card">
+    <div class="label">Survey Years</div>
+    <div class="value" id="stat-years">—</div>
+    <div class="sub">2003 – 2024</div>
+  </div>
+  <div class="stat-card">
+    <div class="label">Total Respondents</div>
+    <div class="value" id="stat-respondents">—</div>
+    <div class="sub">across all years</div>
+  </div>
+  <div class="stat-card">
+    <div class="label">Avg Leisure Minutes/Day</div>
+    <div class="value" id="stat-mins-latest">—</div>
+    <div class="sub" id="stat-mins-latest-sub">latest year</div>
+  </div>
+  <div class="stat-card">
+    <div class="label">% Any Leisure</div>
+    <div class="value" id="stat-pct-latest">—</div>
+    <div class="sub" id="stat-pct-latest-sub">latest year</div>
+  </div>
+  <div class="stat-card">
+    <div class="label">Activity Categories</div>
+    <div class="value" id="stat-categories">—</div>
+    <div class="sub">tracked</div>
+  </div>
+</div>
+
+<div class="missions-section">
+  <button class="missions-toggle" onclick="this.parentElement.classList.toggle('open')">
+    Exploration Missions for Students
+  </button>
+  <div class="missions-content">
+    <div class="mission-group">
+      <h3>Inequality &amp; Stratification</h3>
+      <div class="mission" data-tab="trends" data-activity="TV &amp; Movies" data-compare="education">
+        Compare TV &amp; Movies by Education. Who watches more? Now switch to Sports &amp; Exercise. Does the pattern reverse?
+      </div>
+      <div class="mission" data-tab="trends" data-activity="Total Leisure" data-compare="education">
+        Non-college adults have <em>more</em> leisure time than college grads. Why might more leisure not mean more privilege?
+      </div>
+    </div>
+    <div class="mission-group">
+      <h3>Gender</h3>
+      <div class="mission" data-tab="trends" data-activity="Socializing" data-compare="gender">
+        Compare Socializing by Gender. Now look at Reading. Which activities show the biggest gender gaps?
+      </div>
+      <div class="mission" data-tab="trends" data-activity="Total Leisure" data-compare="gender" data-filter-parent="Parent">
+        Filter to Parents only, then compare Total Leisure by Gender. Who has less free time? Now switch to Non-parents — does the gap shrink?
+      </div>
+    </div>
+    <div class="mission-group">
+      <h3>Social Isolation</h3>
+      <div class="mission" data-tab="whowhere" data-activity="TV &amp; Movies" data-showby="who">
+        Look at TV &amp; Movies by Who over time. What's happening to watching alone vs. with others? Is leisure becoming more solitary?
+      </div>
+      <div class="mission" data-tab="trends" data-activity="Socializing" data-metric="pct_any">
+        Switch to "% Any" metric for Socializing. Is the share of Americans who socialize on any given day rising or falling?
+      </div>
+    </div>
+    <div class="mission-group">
+      <h3>COVID as Natural Experiment</h3>
+      <div class="mission" data-tab="trends" data-activity="Computer Use">
+        Find 2020 in the Computer Use trend. When did it jump? Did it return to pre-2020 levels by 2024?
+      </div>
+      <div class="mission" data-tab="whowhere" data-activity="Socializing" data-showby="who">
+        Check Socializing by Who. How did COVID affect time spent with friends vs. alone? Has it recovered?
+      </div>
+    </div>
+    <div class="mission-group">
+      <h3>Life Course</h3>
+      <div class="mission" data-tab="breakdown" data-compare="age_group">
+        In the Breakdown tab, compare by Age. Which age group has the most TV time? The most Sports &amp; Exercise?
+      </div>
+      <div class="mission" data-tab="trends" data-activity="Reading" data-compare="age_group">
+        Look at Reading trends by Age. Is the stereotype about older people reading more supported by the data?
+      </div>
+    </div>
+    <div class="mission-group">
+      <h3>Intersectionality</h3>
+      <div class="mission" data-tab="trends" data-activity="TV &amp; Movies" data-compare="education" data-filter-gender="Male">
+        Compare TV by Education, filtered to Men. Note the gap. Now switch filter to Women. Is the education gap bigger for men or women?
+      </div>
+      <div class="mission" data-tab="trends" data-activity="Total Leisure" data-compare="gender" data-filter-day_type="Weekend">
+        Compare Total Leisure by Gender on Weekends vs Weekdays. When is the gender gap largest?
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="tabs">
+  <button class="tab-btn active" data-tab="trends">Trends</button>
+  <button class="tab-btn" data-tab="breakdown">Breakdown</button>
+  <button class="tab-btn" data-tab="whowhere">Who &amp; Where</button>
+</div>
+
+<!-- TRENDS TAB -->
+<div class="tab-panel active" id="tab-trends">
+  <div class="controls" id="trends-controls">
+    <div class="control-group">
+      <label>Activity</label>
+      <select id="tr-activity"></select>
+    </div>
+    <div class="control-group">
+      <label>Metric</label>
+      <select id="tr-metric">
+        <option value="weighted_mean_minutes">Minutes/Day</option>
+        <option value="pct_any">% Any</option>
+      </select>
+    </div>
+    <div class="sep"></div>
+    <div class="control-group">
+      <label>Compare By</label>
+      <select id="tr-compare"></select>
+    </div>
+    <div class="sep"></div>
+    <div id="tr-filters"></div>
+  </div>
+  <div class="chart-wrap">
+    <div class="loading" id="tr-loading">Loading data…</div>
+    <canvas id="tr-chart"></canvas>
+  </div>
+  <div class="data-table-wrap"><div id="tr-table"></div></div>
+</div>
+
+<!-- BREAKDOWN TAB -->
+<div class="tab-panel" id="tab-breakdown">
+  <div class="controls" id="breakdown-controls">
+    <div class="control-group">
+      <label>Year</label>
+      <select id="br-year"></select>
+    </div>
+    <div class="control-group">
+      <label>Metric</label>
+      <select id="br-metric">
+        <option value="weighted_mean_minutes">Minutes/Day</option>
+        <option value="pct_any">% Any</option>
+      </select>
+    </div>
+    <div class="sep"></div>
+    <div class="control-group">
+      <label>Compare By</label>
+      <select id="br-compare"></select>
+    </div>
+    <div class="sep"></div>
+    <div id="br-filters"></div>
+  </div>
+  <div class="chart-wrap">
+    <div class="loading" id="br-loading">Loading data…</div>
+    <canvas id="br-chart"></canvas>
+  </div>
+  <div class="data-table-wrap"><div id="br-table"></div></div>
+</div>
+
+<!-- WHO & WHERE TAB -->
+<div class="tab-panel" id="tab-whowhere">
+  <div class="controls" id="ww-controls">
+    <div class="control-group">
+      <label>Activity</label>
+      <select id="ww-activity"></select>
+    </div>
+    <div class="control-group">
+      <label>Show By</label>
+      <select id="ww-showby">
+        <option value="who">Who</option>
+        <option value="where">Where</option>
+      </select>
+    </div>
+    <div class="control-group">
+      <label>Metric</label>
+      <select id="ww-metric">
+        <option value="weighted_mean_minutes">Minutes/Day</option>
+        <option value="pct_any">% Any</option>
+      </select>
+    </div>
+    <div class="control-group">
+      <label>View</label>
+      <select id="ww-view">
+        <option value="trend">Trend (all years)</option>
+        <option value="single">Single Year</option>
+      </select>
+    </div>
+    <div class="control-group" id="ww-year-group">
+      <label>Year</label>
+      <select id="ww-year"></select>
+    </div>
+    <div class="sep"></div>
+    <div class="control-group">
+      <label>Compare By</label>
+      <select id="ww-compare"></select>
+    </div>
+    <div class="sep"></div>
+    <div id="ww-filters"></div>
+  </div>
+  <div class="chart-wrap">
+    <div class="loading" id="ww-loading">Loading data…</div>
+    <canvas id="ww-chart"></canvas>
+  </div>
+  <div class="data-table-wrap"><div id="ww-table"></div></div>
+</div>
+
+<footer>
+  <p>Source: American Time Use Survey, 2003–2024 multi-year microdata, U.S. Bureau of Labor Statistics.</p>
+  <p>Weighted estimates for respondents aged 18–64. Built for educational use.</p>
+</footer>
+
+<script>
+// ── Constants ──────────────────────────────────────────────────────────────
+const PALETTE = ['#1a365d','#e53e3e','#38a169','#d69e2e','#805ad5','#dd6b20','#319795','#b83280','#2b6cb0','#c05621','#276749','#744210'];
+const DEMO_VARS = [
+  { key: 'gender',    label: 'Gender',        values: ['All','Male','Female'] },
+  { key: 'age_group', label: 'Age',           values: ['All','18-24','25-34','35-44','45-54','55-64'] },
+  { key: 'parent',    label: 'Parent Status', values: ['All','Parent','Non-parent'] },
+  { key: 'education', label: 'Education',     values: ['All','College','No college'] },
+  { key: 'day_type',  label: 'Day Type',      values: ['All','Weekend','Weekday'] },
+];
+
+const WHO_VALS   = ['Alone','Children','Friends/Others','Spouse/Partner'];
+const WHERE_VALS = ['Home','Outside Home'];
+
+// ── CSV Parser ─────────────────────────────────────────────────────────────
+function parseCSV(text) {
+  const lines = text.trim().split('\n');
+  const headers = lines[0].split(',');
+  return lines.slice(1).map(line => {
+    const vals = line.split(',');
+    const row = {};
+    headers.forEach((h, i) => {
+      const v = vals[i] === undefined ? '' : vals[i].trim();
+      row[h.trim()] = v;
+    });
+    return row;
+  });
+}
+
+function toNum(v) { return parseFloat(v) || 0; }
+
+// ── Data Cache ─────────────────────────────────────────────────────────────
+const cache = { intro: null, trends: null, breakdown: null, whowhere: null };
+
+async function loadJSON(path) {
+  const r = await fetch(path); return r.json();
+}
+async function loadCSV(path) {
+  const r = await fetch(path); const t = await r.text(); return parseCSV(t);
+}
+
+// ── Intro Stats ────────────────────────────────────────────────────────────
+async function initIntro() {
+  const d = await loadJSON('data/intro.json');
+  cache.intro = d;
+  document.getElementById('stat-years').textContent = d.years.length;
+  document.getElementById('stat-respondents').textContent = (d.total_respondents[0]/1000).toFixed(0) + 'K';
+  const lat = d.headline.find(h => h.year === d.latest_year[0]);
+  if (lat) {
+    document.getElementById('stat-mins-latest').textContent = lat.weighted_mean_minutes.toFixed(0);
+    document.getElementById('stat-mins-latest-sub').textContent = `in ${d.latest_year[0]}`;
+    document.getElementById('stat-pct-latest').textContent = lat.pct_any.toFixed(1) + '%';
+    document.getElementById('stat-pct-latest-sub').textContent = `in ${d.latest_year[0]}`;
+  }
+  document.getElementById('stat-categories').textContent = d.leisure_categories.length;
+}
+
+// ── Chart Helpers ──────────────────────────────────────────────────────────
+let charts = {};
+function makeChart(id, config) {
+  if (charts[id]) { charts[id].destroy(); }
+  const ctx = document.getElementById(id).getContext('2d');
+  charts[id] = new Chart(ctx, config);
+  return charts[id];
+}
+
+function metricLabel(metric) {
+  return metric === 'weighted_mean_minutes' ? 'Minutes/Day' : '% Any';
+}
+
+function colorFor(i) { return PALETTE[i % PALETTE.length]; }
+
+// ── Filter Helpers ─────────────────────────────────────────────────────────
+function filterRows(rows, filters, compareKey) {
+  return rows.filter(r => {
+    return DEMO_VARS.every(dv => {
+      if (dv.key === compareKey) return true; // handled by grouping
+      const fval = filters[dv.key] || 'All';
+      return r[dv.key] === fval;
+    });
+  });
+}
+
+function groupBy(rows, key) {
+  const groups = {};
+  rows.forEach(r => {
+    const k = r[key];
+    if (!groups[k]) groups[k] = [];
+    groups[k].push(r);
+  });
+  return groups;
+}
+
+function avgRows(rows, metric) {
+  if (!rows.length) return 0;
+  const sum = rows.reduce((s, r) => s + toNum(r[metric]), 0);
+  return sum / rows.length;
+}
+
+// ── Build Filter Dropdowns ─────────────────────────────────────────────────
+function buildFilters(containerId, prefix, compareSelId, onUpdate) {
+  const wrap = document.getElementById(containerId);
+  wrap.innerHTML = '';
+  DEMO_VARS.forEach(dv => {
+    const g = document.createElement('div');
+    g.className = 'control-group';
+    g.innerHTML = `<label>${dv.label}</label>
+      <select id="${prefix}-f-${dv.key}">
+        ${dv.values.map(v => `<option value="${v}">${v}</option>`).join('')}
+      </select>`;
+    wrap.appendChild(g);
+    g.querySelector('select').addEventListener('change', onUpdate);
+  });
+
+  document.getElementById(compareSelId).addEventListener('change', () => {
+    const cval = document.getElementById(compareSelId).value;
+    DEMO_VARS.forEach(dv => {
+      const sel = document.getElementById(`${prefix}-f-${dv.key}`);
+      if (sel) {
+        sel.disabled = (cval === dv.key);
+        if (sel.disabled) sel.value = 'All';
+      }
+    });
+    onUpdate();
+  });
+}
+
+function getFilters(prefix) {
+  const f = {};
+  DEMO_VARS.forEach(dv => {
+    const sel = document.getElementById(`${prefix}-f-${dv.key}`);
+    f[dv.key] = sel ? sel.value : 'All';
+  });
+  return f;
+}
+
+function buildCompareOptions(selId, prefix) {
+  const sel = document.getElementById(selId);
+  sel.innerHTML = `<option value="">None</option>` +
+    DEMO_VARS.map(dv => `<option value="${dv.key}">${dv.label}</option>`).join('');
+}
+
+// ── Render Table ───────────────────────────────────────────────────────────
+function renderTable(containerId, headers, rows) {
+  const wrap = document.getElementById(containerId);
+  if (!rows.length) { wrap.innerHTML = '<div class="empty">No data for current selection.</div>'; return; }
+  const ths = headers.map(h => `<th>${h}</th>`).join('');
+  const trs = rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
+  wrap.innerHTML = `<table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// TRENDS TAB
+// ══════════════════════════════════════════════════════════════════════════
+let trInitPromise = null;
+
+async function initTrends() {
+  if (trInitPromise) return trInitPromise;
+  trInitPromise = (async () => {
+    document.getElementById('tr-loading').classList.remove('hidden');
+
+    if (!cache.trends) cache.trends = await loadCSV('data/trends.csv');
+    const data = cache.trends;
+
+    // Populate activity dropdown
+    const activities = [...new Set(data.map(r => r.activity))].sort();
+    const actSel = document.getElementById('tr-activity');
+    if (!actSel.options.length) {
+      actSel.innerHTML = activities.map(a => `<option value="${a}">${a}</option>`).join('');
+      // Default to Total Leisure
+      const defAct = activities.includes('Total Leisure') ? 'Total Leisure' : activities[0];
+      actSel.value = defAct;
+
+      buildCompareOptions('tr-compare', 'tr');
+      buildFilters('tr-filters', 'tr', 'tr-compare', updateTrends);
+
+      actSel.addEventListener('change', updateTrends);
+      document.getElementById('tr-metric').addEventListener('change', updateTrends);
+    }
+
+    document.getElementById('tr-loading').classList.add('hidden');
+    updateTrends();
+  })();
+  return trInitPromise;
+}
+
+function updateTrends() {
+  const data = cache.trends;
+  if (!data) return;
+  const activity = document.getElementById('tr-activity').value;
+  const metric   = document.getElementById('tr-metric').value;
+  const compare  = document.getElementById('tr-compare').value;
+  const filters  = getFilters('tr');
+
+  let rows = data.filter(r => r.activity === activity);
+  rows = filterRows(rows, filters, compare);
+
+  const years = [...new Set(rows.map(r => parseInt(r.year)))].sort((a,b) => a-b);
+
+  let datasets = [];
+  let tableRows = [];
+
+  if (!compare) {
+    // Single line
+    const pts = years.map(y => {
+      const r = rows.find(r => parseInt(r.year) === y);
+      return r ? toNum(r[metric]) : null;
+    });
+    datasets = [{ label: activity, data: pts, borderColor: PALETTE[0], backgroundColor: PALETTE[0]+'33', tension: .3, fill: false, pointRadius: 4 }];
+    tableRows = years.map((y, i) => [y, pts[i] !== null ? pts[i].toFixed(1) : '—']);
+    renderTable('tr-table', ['Year', metricLabel(metric)], tableRows);
+  } else {
+    const dv = DEMO_VARS.find(d => d.key === compare);
+    const vals = dv.values.filter(v => v !== 'All');
+    datasets = vals.map((v, vi) => {
+      const vrows = rows.filter(r => r[compare] === v);
+      const pts = years.map(y => {
+        const r = vrows.find(r => parseInt(r.year) === y);
+        return r ? toNum(r[metric]) : null;
+      });
+      return { label: v, data: pts, borderColor: PALETTE[vi], backgroundColor: PALETTE[vi]+'33', tension: .3, fill: false, pointRadius: 4 };
+    });
+    const headers = ['Year', ...vals];
+    tableRows = years.map((y, yi) => [y, ...vals.map((v, vi) => {
+      const pt = datasets[vi].data[yi];
+      return pt !== null ? pt.toFixed(1) : '—';
+    })]);
+    renderTable('tr-table', headers, tableRows);
+  }
+
+  makeChart('tr-chart', {
+    type: 'line',
+    data: { labels: years, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: { legend: { position: 'top' }, tooltip: { mode: 'index', intersect: false } },
+      scales: {
+        x: { title: { display: true, text: 'Year' } },
+        y: { title: { display: true, text: metricLabel(metric) }, beginAtZero: true }
+      }
+    }
+  });
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// BREAKDOWN TAB
+// ══════════════════════════════════════════════════════════════════════════
+let brInitPromise = null;
+
+async function initBreakdown() {
+  if (brInitPromise) return brInitPromise;
+  brInitPromise = (async () => {
+    document.getElementById('br-loading').classList.remove('hidden');
+
+    if (!cache.breakdown) cache.breakdown = await loadCSV('data/breakdown.csv');
+    const data = cache.breakdown;
+
+    const years = [...new Set(data.map(r => parseInt(r.year)))].sort((a,b) => a-b);
+    const yearSel = document.getElementById('br-year');
+    if (!yearSel.options.length) {
+      yearSel.innerHTML = `<option value="all">All Years (avg)</option>` +
+        years.map(y => `<option value="${y}">${y}</option>`).join('');
+      yearSel.value = years[years.length - 1]; // default to latest
+
+      buildCompareOptions('br-compare', 'br');
+      buildFilters('br-filters', 'br', 'br-compare', updateBreakdown);
+
+      yearSel.addEventListener('change', updateBreakdown);
+      document.getElementById('br-metric').addEventListener('change', updateBreakdown);
+    }
+
+    document.getElementById('br-loading').classList.add('hidden');
+    updateBreakdown();
+  })();
+  return brInitPromise;
+}
+
+function updateBreakdown() {
+  const data = cache.breakdown;
+  if (!data) return;
+  const yearVal  = document.getElementById('br-year').value;
+  const metric   = document.getElementById('br-metric').value;
+  const compare  = document.getElementById('br-compare').value;
+  const filters  = getFilters('br');
+
+  // Exclude Total Leisure from breakdown chart
+  let rows = data.filter(r => r.activity !== 'Total Leisure');
+  rows = filterRows(rows, filters, compare);
+
+  const activities = [...new Set(rows.map(r => r.activity))].sort();
+
+  let datasets = [];
+  let tableRows = [];
+
+  function getVal(actRows) {
+    if (yearVal === 'all') return avgRows(actRows, metric);
+    const r = actRows.find(r => r.year === yearVal);
+    return r ? toNum(r[metric]) : 0;
+  }
+
+  if (!compare) {
+    const vals = activities.map(a => {
+      const actRows = rows.filter(r => r.activity === a);
+      return getVal(actRows);
+    });
+    datasets = [{ label: yearVal === 'all' ? 'All Years Avg' : yearVal, data: vals, backgroundColor: activities.map((_, i) => colorFor(i)), borderColor: '#fff', borderWidth: 1 }];
+    tableRows = activities.map((a, i) => [a, vals[i].toFixed(1)]);
+    renderTable('br-table', ['Activity', metricLabel(metric)], tableRows);
+  } else {
+    const dv = DEMO_VARS.find(d => d.key === compare);
+    const vals = dv.values.filter(v => v !== 'All');
+    datasets = vals.map((v, vi) => {
+      const vrows = rows.filter(r => r[compare] === v);
+      const data = activities.map(a => {
+        const actRows = vrows.filter(r => r.activity === a);
+        return getVal(actRows);
+      });
+      return { label: v, data, backgroundColor: PALETTE[vi]+'cc', borderColor: PALETTE[vi], borderWidth: 1 };
+    });
+    const headers = ['Activity', ...vals];
+    tableRows = activities.map((a, ai) => [a, ...vals.map((v, vi) => datasets[vi].data[ai].toFixed(1))]);
+    renderTable('br-table', headers, tableRows);
+  }
+
+  makeChart('br-chart', {
+    type: 'bar',
+    data: { labels: activities, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: { legend: { position: 'top' }, tooltip: { mode: 'index', intersect: false } },
+      scales: {
+        x: { title: { display: true, text: 'Activity' }, ticks: { maxRotation: 40, minRotation: 20 } },
+        y: { title: { display: true, text: metricLabel(metric) }, beginAtZero: true }
+      }
+    }
+  });
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// WHO & WHERE TAB
+// ══════════════════════════════════════════════════════════════════════════
+let wwInitPromise = null;
+
+async function initWhoWhere() {
+  if (wwInitPromise) return wwInitPromise;
+  wwInitPromise = (async () => {
+    document.getElementById('ww-loading').classList.remove('hidden');
+
+    if (!cache.whowhere) cache.whowhere = await loadCSV('data/whowhere.csv');
+    const data = cache.whowhere;
+
+    const activities = [...new Set(data.map(r => r.activity))].sort();
+    const actSel = document.getElementById('ww-activity');
+    if (!actSel.options.length) {
+      actSel.innerHTML = activities.map(a => `<option value="${a}">${a}</option>`).join('');
+      const defAct = activities.includes('TV & Movies') ? 'TV & Movies' : activities[0];
+      actSel.value = defAct;
+
+      const years = [...new Set(data.map(r => parseInt(r.year)))].sort((a,b) => a-b);
+      const yearSel = document.getElementById('ww-year');
+      yearSel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
+      yearSel.value = years[years.length - 1];
+
+      buildCompareOptions('ww-compare', 'ww');
+      buildFilters('ww-filters', 'ww', 'ww-compare', updateWhoWhere);
+
+      actSel.addEventListener('change', updateWhoWhere);
+      document.getElementById('ww-showby').addEventListener('change', updateWhoWhere);
+      document.getElementById('ww-metric').addEventListener('change', updateWhoWhere);
+      document.getElementById('ww-view').addEventListener('change', () => {
+        const isSingle = document.getElementById('ww-view').value === 'single';
+        document.getElementById('ww-year-group').style.display = isSingle ? '' : 'none';
+        updateWhoWhere();
+      });
+      yearSel.addEventListener('change', updateWhoWhere);
+
+      document.getElementById('ww-year-group').style.display = 'none'; // default trend
+    }
+
+    document.getElementById('ww-loading').classList.add('hidden');
+    updateWhoWhere();
+  })();
+  return wwInitPromise;
+}
+
+function updateWhoWhere() {
+  const data = cache.whowhere;
+  if (!data) return;
+  const activity = document.getElementById('ww-activity').value;
+  const showby   = document.getElementById('ww-showby').value;
+  const metric   = document.getElementById('ww-metric').value;
+  const view     = document.getElementById('ww-view').value;
+  const yearVal  = document.getElementById('ww-year').value;
+  const compare  = document.getElementById('ww-compare').value;
+  const filters  = getFilters('ww');
+
+  // Determine field and values based on showby
+  const field  = showby === 'who' ? 'who' : 'where_location';
+  const catVals = showby === 'who' ? WHO_VALS : WHERE_VALS;
+
+  let rows = data.filter(r => r.activity === activity);
+  // Filter out the "All" aggregates for the dimension we're showing
+  rows = rows.filter(r => r[field] !== 'All');
+  rows = filterRows(rows, filters, compare);
+
+  const years = [...new Set(rows.map(r => parseInt(r.year)))].sort((a,b) => a-b);
+
+  let datasets = [];
+  let tableRows = [];
+  let chartType = 'line';
+  let labels = [];
+
+  if (view === 'trend') {
+    chartType = 'line';
+    labels = years;
+
+    if (!compare) {
+      datasets = catVals.map((cv, ci) => {
+        const cvRows = rows.filter(r => r[field] === cv);
+        const pts = years.map(y => {
+          const r = cvRows.find(r => parseInt(r.year) === y);
+          return r ? toNum(r[metric]) : null;
+        });
+        return { label: cv, data: pts, borderColor: PALETTE[ci], backgroundColor: PALETTE[ci]+'33', tension: .3, fill: false, pointRadius: 3 };
+      });
+      const headers = ['Year', ...catVals];
+      tableRows = years.map((y, yi) => [y, ...datasets.map(ds => ds.data[yi] !== null ? ds.data[yi].toFixed(1) : '—')]);
+      renderTable('ww-table', headers, tableRows);
+    } else {
+      const dv = DEMO_VARS.find(d => d.key === compare);
+      const dvals = dv.values.filter(v => v !== 'All');
+      let di = 0;
+      catVals.forEach(cv => {
+        dvals.forEach(dv2 => {
+          const vrows = rows.filter(r => r[field] === cv && r[compare] === dv2);
+          const pts = years.map(y => { const r = vrows.find(r => parseInt(r.year) === y); return r ? toNum(r[metric]) : null; });
+          datasets.push({ label: `${cv} – ${dv2}`, data: pts, borderColor: PALETTE[di], backgroundColor: PALETTE[di]+'33', tension: .3, fill: false, pointRadius: 3 });
+          di++;
+        });
+      });
+      const headers = ['Year', ...datasets.map(d => d.label)];
+      tableRows = years.map((y, yi) => [y, ...datasets.map(ds => ds.data[yi] !== null ? ds.data[yi].toFixed(1) : '—')]);
+      renderTable('ww-table', headers, tableRows);
+    }
+  } else {
+    // Single year bar chart
+    chartType = 'bar';
+    const selYear = parseInt(yearVal);
+    const yrRows = rows.filter(r => parseInt(r.year) === selYear);
+    labels = catVals;
+
+    if (!compare) {
+      const vals = catVals.map(cv => { const r = yrRows.find(r => r[field] === cv); return r ? toNum(r[metric]) : 0; });
+      datasets = [{ label: String(selYear), data: vals, backgroundColor: catVals.map((_, i) => PALETTE[i]+'cc'), borderColor: catVals.map((_, i) => PALETTE[i]), borderWidth: 1 }];
+      tableRows = catVals.map((cv, i) => [cv, vals[i].toFixed(1)]);
+      renderTable('ww-table', [showby === 'who' ? 'Who' : 'Where', metricLabel(metric)], tableRows);
+    } else {
+      const dv = DEMO_VARS.find(d => d.key === compare);
+      const dvals = dv.values.filter(v => v !== 'All');
+      datasets = dvals.map((dv2, vi) => {
+        const drows = yrRows.filter(r => r[compare] === dv2);
+        const vals = catVals.map(cv => { const r = drows.find(r => r[field] === cv); return r ? toNum(r[metric]) : 0; });
+        return { label: dv2, data: vals, backgroundColor: PALETTE[vi]+'cc', borderColor: PALETTE[vi], borderWidth: 1 };
+      });
+      const headers = [showby === 'who' ? 'Who' : 'Where', ...dvals];
+      tableRows = catVals.map((cv, ci) => [cv, ...datasets.map(ds => ds.data[ci].toFixed(1))]);
+      renderTable('ww-table', headers, tableRows);
+    }
+  }
+
+  const xLabel = chartType === 'line' ? 'Year' : (showby === 'who' ? 'Who' : 'Where');
+  makeChart('ww-chart', {
+    type: chartType,
+    data: { labels, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: { legend: { position: 'top' }, tooltip: { mode: 'index', intersect: false } },
+      scales: {
+        x: { title: { display: true, text: xLabel } },
+        y: { title: { display: true, text: metricLabel(metric) }, beginAtZero: true }
+      }
+    }
+  });
+}
+
+// ── Mission Click Handler ──────────────────────────────────────────────────
+function handleMissionClick(el) {
+  const tab = el.dataset.tab;
+  const activity = el.dataset.activity;
+  const compare = el.dataset.compare || '';
+  const metric = el.dataset.metric || 'weighted_mean_minutes';
+  const showby = el.dataset.showby || 'who';
+
+  // Switch tab
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  const tabBtn = document.querySelector(`.tab-btn[data-tab="${tab}"]`);
+  tabBtn.classList.add('active');
+  document.getElementById('tab-' + tab).classList.add('active');
+
+  // Ensure tab data is loaded, then set controls
+  const prefix = tab === 'trends' ? 'tr' : tab === 'breakdown' ? 'br' : 'ww';
+
+  const applySettings = () => {
+    // Set activity
+    const actSel = document.getElementById(prefix + '-activity');
+    if (actSel && activity) actSel.value = activity;
+
+    // Set metric
+    const metSel = document.getElementById(prefix + '-metric');
+    if (metSel) metSel.value = metric;
+
+    // Set compare
+    const cmpSel = document.getElementById(prefix + '-compare');
+    if (cmpSel) {
+      cmpSel.value = compare;
+      cmpSel.dispatchEvent(new Event('change'));
+    }
+
+    // Set showby for whowhere
+    if (tab === 'whowhere') {
+      const sbSel = document.getElementById('ww-showby');
+      if (sbSel) sbSel.value = showby;
+    }
+
+    // Set filters from data-filter-* attributes
+    for (const [key, val] of Object.entries(el.dataset)) {
+      if (key.startsWith('filter')) {
+        const demoKey = key.replace('filter', '').replace(/^./, c => c.toLowerCase());
+        // Handle camelCase to snake: filterDayType -> day_type, filterGender -> gender
+        const snakeKey = demoKey.replace(/([A-Z])/g, '_$1').toLowerCase().replace(/^_/, '');
+        const filterSel = document.getElementById(`${prefix}-f-${snakeKey}`);
+        if (filterSel) {
+          filterSel.value = val;
+        }
+      }
+    }
+
+    // Trigger update
+    if (tab === 'trends') updateTrends();
+    else if (tab === 'breakdown') updateBreakdown();
+    else updateWhoWhere();
+  };
+
+  // Init tab if needed, then apply
+  if (tab === 'trends') initTrends().then(applySettings);
+  else if (tab === 'breakdown') initBreakdown().then(applySettings);
+  else initWhoWhere().then(applySettings);
+}
+
+// Wire up mission clicks
+document.querySelectorAll('.mission').forEach(m => {
+  m.addEventListener('click', () => handleMissionClick(m));
+});
+
+// ── Tab switching ──────────────────────────────────────────────────────────
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    const tab = btn.dataset.tab;
+    document.getElementById('tab-' + tab).classList.add('active');
+    if (tab === 'trends')    initTrends();
+    if (tab === 'breakdown') initBreakdown();
+    if (tab === 'whowhere')  initWhoWhere();
+  });
+});
+
+// ── Boot ───────────────────────────────────────────────────────────────────
+initIntro();
+initTrends(); // load default tab immediately
+</script>
+</body>
+</html>
